@@ -1,0 +1,333 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened global primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptNum(data, field) {
+      return !(field in data) || data[field] == null || (data[field] is number && data[field] >= -1000000000000 && data[field] <= 1000000000000);
+    }
+
+    function isFiniteNum(v) {
+      return v is number && v >= -1000000000000 && v <= 1000000000000;
+    }
+
+    function isPosNum(v) {
+      return v is number && v >= 0 && v <= 1000000000000;
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'traderId',
+          'initialBalance', 'walletBalance', 'realizedPnl', 'totalFeesPaid', 'totalFundingPaid',
+          'peakEquity', 'dailyStartEquity', 'dailyStartDate',
+          'defaultLeverage', 'slippageBps', 'triggerPriceType', 'takerFeeRate', 'makerFeeRate',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'traderId',
+          'initialBalance', 'walletBalance', 'realizedPnl', 'totalFeesPaid', 'totalFundingPaid',
+          'peakEquity', 'dailyStartEquity', 'dailyStartDate',
+          'defaultLeverage', 'slippageBps', 'triggerPriceType', 'takerFeeRate', 'makerFeeRate',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.uid is string && data.uid.size() <= 128
+        && data.email is string && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() <= 100
+        && data.traderId is string && data.traderId.size() <= 32 && data.traderId.matches('^HX-[A-Z0-9]+$')
+        && isPosNum(data.initialBalance)
+        && isPosNum(data.walletBalance)
+        && isFiniteNum(data.realizedPnl)
+        && isPosNum(data.totalFeesPaid)
+        && isFiniteNum(data.totalFundingPaid)
+        && isPosNum(data.peakEquity)
+        && isPosNum(data.dailyStartEquity)
+        && data.dailyStartDate is string && data.dailyStartDate.size() <= 16
+        && data.defaultLeverage is number && data.defaultLeverage >= 1 && data.defaultLeverage <= 200
+        && data.slippageBps is number && data.slippageBps >= 0 && data.slippageBps <= 200
+        && data.triggerPriceType in ['mark', 'last']
+        && data.takerFeeRate is number && data.takerFeeRate >= 0 && data.takerFeeRate <= 0.05
+        && data.makerFeeRate is number && data.makerFeeRate >= 0 && data.makerFeeRate <= 0.05
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidPosition(data, userId, positionId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'symbol', 'underlying', 'instrumentType',
+          'side', 'status', 'quantity', 'closedQuantity', 'contractValue',
+          'entryPrice', 'leverage', 'marginMode', 'marginUsed',
+          'realizedPnl', 'feesPaid', 'fundingPaid', 'triggerType',
+          'openedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'symbol', 'underlying', 'instrumentType',
+          'side', 'status', 'quantity', 'closedQuantity', 'contractValue',
+          'entryPrice', 'exitPrice', 'leverage', 'marginMode', 'marginUsed',
+          'realizedPnl', 'feesPaid', 'fundingPaid', 'strike', 'expiry',
+          'stopLoss', 'takeProfit', 'trailingStopPct', 'trailingHighWater',
+          'triggerType', 'hedgeId', 'strategyName', 'closeReason',
+          'openedAt', 'closedAt', 'updatedAt'
+        ])
+        && data.id == positionId
+        && data.ownerId == userId
+        && data.symbol is string && data.symbol.size() >= 2 && data.symbol.size() <= 48
+        && data.underlying is string && data.underlying.size() >= 2 && data.underlying.size() <= 16
+        && data.instrumentType in ['perpetual_futures', 'call_options', 'put_options']
+        && data.side in ['long', 'short']
+        && data.status in ['open', 'closed']
+        && isPosNum(data.quantity)
+        && isPosNum(data.closedQuantity)
+        && data.contractValue is number && data.contractValue > 0 && data.contractValue <= 1000000
+        && isPosNum(data.entryPrice)
+        && isOptNum(data, 'exitPrice')
+        && data.leverage is number && data.leverage >= 1 && data.leverage <= 200
+        && data.marginMode in ['isolated', 'cross']
+        && isPosNum(data.marginUsed)
+        && isFiniteNum(data.realizedPnl)
+        && isPosNum(data.feesPaid)
+        && isFiniteNum(data.fundingPaid)
+        && isOptNum(data, 'strike')
+        && isOptString(data, 'expiry', 32)
+        && isOptNum(data, 'stopLoss')
+        && isOptNum(data, 'takeProfit')
+        && isOptNum(data, 'trailingStopPct')
+        && isOptNum(data, 'trailingHighWater')
+        && data.triggerType in ['mark', 'last']
+        && isOptString(data, 'hedgeId', 128)
+        && isOptString(data, 'strategyName', 100)
+        && isOptString(data, 'closeReason', 48)
+        && data.openedAt is string && data.openedAt.size() <= 64
+        && isOptString(data, 'closedAt', 64)
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidOrder(data, userId, orderId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'symbol', 'underlying', 'instrumentType',
+          'side', 'orderType', 'status', 'quantity', 'filledQuantity',
+          'contractValue', 'leverage', 'marginMode', 'reduceOnly',
+          'estimatedMargin', 'estimatedFee', 'triggerType', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'symbol', 'underlying', 'instrumentType',
+          'side', 'orderType', 'status', 'quantity', 'filledQuantity',
+          'contractValue', 'limitPrice', 'stopPrice', 'avgFillPrice',
+          'leverage', 'marginMode', 'reduceOnly', 'estimatedMargin',
+          'estimatedFee', 'triggerType', 'positionId', 'hedgeId',
+          'strategyName', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.id == orderId
+        && data.ownerId == userId
+        && data.symbol is string && data.symbol.size() >= 2 && data.symbol.size() <= 48
+        && data.underlying is string && data.underlying.size() >= 2 && data.underlying.size() <= 16
+        && data.instrumentType in ['perpetual_futures', 'call_options', 'put_options']
+        && data.side in ['buy', 'sell']
+        && data.orderType in ['market', 'limit', 'stop_market', 'stop_limit']
+        && data.status in ['pending', 'filled', 'cancelled', 'rejected']
+        && isPosNum(data.quantity)
+        && isPosNum(data.filledQuantity)
+        && data.contractValue is number && data.contractValue > 0 && data.contractValue <= 1000000
+        && isOptNum(data, 'limitPrice')
+        && isOptNum(data, 'stopPrice')
+        && isOptNum(data, 'avgFillPrice')
+        && data.leverage is number && data.leverage >= 1 && data.leverage <= 200
+        && data.marginMode in ['isolated', 'cross']
+        && data.reduceOnly is bool
+        && isPosNum(data.estimatedMargin)
+        && isPosNum(data.estimatedFee)
+        && data.triggerType in ['mark', 'last']
+        && isOptString(data, 'positionId', 128)
+        && isOptString(data, 'hedgeId', 128)
+        && isOptString(data, 'strategyName', 100)
+        && isOptString(data, 'note', 200)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidTrade(data, userId, tradeId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'orderId', 'positionId', 'symbol', 'underlying',
+          'instrumentType', 'side', 'action', 'quantity', 'contractValue',
+          'price', 'fee', 'realizedPnl', 'executedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'orderId', 'positionId', 'symbol', 'underlying',
+          'instrumentType', 'side', 'action', 'quantity', 'contractValue',
+          'price', 'fee', 'realizedPnl', 'hedgeId', 'strategyName', 'executedAt'
+        ])
+        && data.id == tradeId
+        && data.ownerId == userId
+        && data.orderId is string && data.orderId.size() <= 128
+        && data.positionId is string && data.positionId.size() <= 128
+        && data.symbol is string && data.symbol.size() >= 2 && data.symbol.size() <= 48
+        && data.underlying is string && data.underlying.size() >= 2 && data.underlying.size() <= 16
+        && data.instrumentType in ['perpetual_futures', 'call_options', 'put_options']
+        && data.side in ['buy', 'sell']
+        && data.action in ['open', 'increase', 'reduce', 'close', 'sl', 'tp', 'trailing_sl', 'liquidation', 'funding']
+        && isPosNum(data.quantity)
+        && data.contractValue is number && data.contractValue > 0 && data.contractValue <= 1000000
+        && isPosNum(data.price)
+        && isPosNum(data.fee)
+        && isFiniteNum(data.realizedPnl)
+        && isOptString(data, 'hedgeId', 128)
+        && isOptString(data, 'strategyName', 100)
+        && data.executedAt is string && data.executedAt.size() <= 64;
+    }
+
+    function isValidStrategy(data, userId, strategyId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'templateId', 'underlying', 'legs', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'templateId', 'underlying', 'legs', 'notes', 'createdAt', 'updatedAt'])
+        && data.id == strategyId
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.templateId is string && data.templateId.size() >= 1 && data.templateId.size() <= 64
+        && data.underlying is string && data.underlying.size() >= 2 && data.underlying.size() <= 16
+        && data.legs is list && data.legs.size() >= 1 && data.legs.size() <= 12
+        && data.legs[0] is map
+        && isOptString(data, 'notes', 300)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidHedge(data, userId, hedgeId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'description', 'status', 'createdAt', 'updatedAt'])
+        && data.id == hedgeId
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isOptString(data, 'description', 240)
+        && data.status in ['active', 'closed']
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    // Owner-isolated user account & PII document
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().walletBalance == 10000
+        && incoming().initialBalance == 10000;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().traderId == existing().traderId
+        && incoming().createdAt == existing().createdAt
+        && incoming().initialBalance == existing().initialBalance
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'email', 'displayName', 'walletBalance', 'realizedPnl', 'totalFeesPaid',
+          'totalFundingPaid', 'peakEquity', 'dailyStartEquity', 'dailyStartDate',
+          'defaultLeverage', 'slippageBps', 'triggerPriceType', 'takerFeeRate', 'makerFeeRate', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /positions/{positionId} {
+        allow get: if isOwner(userId) && isValidId(positionId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(positionId) && isValidPosition(incoming(), userId, positionId);
+        allow update: if isOwner(userId)
+          && isValidId(positionId)
+          && isValidPosition(incoming(), userId, positionId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().openedAt == existing().openedAt
+          && incoming().symbol == existing().symbol
+          && incoming().instrumentType == existing().instrumentType
+          && incoming().side == existing().side
+          && existing().status == 'open'
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'quantity', 'closedQuantity', 'entryPrice', 'exitPrice',
+            'leverage', 'marginMode', 'marginUsed', 'realizedPnl', 'feesPaid', 'fundingPaid',
+            'stopLoss', 'takeProfit', 'trailingStopPct', 'trailingHighWater', 'triggerType',
+            'hedgeId', 'strategyName', 'closeReason', 'closedAt', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(positionId);
+      }
+
+      match /orders/{orderId} {
+        allow get: if isOwner(userId) && isValidId(orderId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(orderId) && isValidOrder(incoming(), userId, orderId);
+        allow update: if isOwner(userId)
+          && isValidId(orderId)
+          && isValidOrder(incoming(), userId, orderId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && existing().status == 'pending'
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'filledQuantity', 'avgFillPrice', 'positionId', 'note', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(orderId);
+      }
+
+      match /trades/{tradeId} {
+        allow get: if isOwner(userId) && isValidId(tradeId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(tradeId) && isValidTrade(incoming(), userId, tradeId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(tradeId);
+      }
+
+      match /strategies/{strategyId} {
+        allow get: if isOwner(userId) && isValidId(strategyId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(strategyId) && isValidStrategy(incoming(), userId, strategyId);
+        allow update: if isOwner(userId)
+          && isValidId(strategyId)
+          && isValidStrategy(incoming(), userId, strategyId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'templateId', 'underlying', 'legs', 'notes', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(strategyId);
+      }
+
+      match /hedges/{hedgeId} {
+        allow get: if isOwner(userId) && isValidId(hedgeId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(hedgeId) && isValidHedge(incoming(), userId, hedgeId);
+        allow update: if isOwner(userId)
+          && isValidId(hedgeId)
+          && isValidHedge(incoming(), userId, hedgeId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(hedgeId);
+      }
+    }
+  }
+}

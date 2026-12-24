@@ -1,0 +1,6 @@
+{
+  "name": "HedgeX Pro",
+  "description": "Professional cryptocurrency and precious metals derivatives paper trading exchange featuring live Delta Exchange feeds, Futures, Options chains, Strategy Builder, and multi-asset Hedging Terminal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

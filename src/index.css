@@ -1,0 +1,93 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-bg-base: #080d14;
+  --color-bg-secondary: #101823;
+  --color-bg-card: #141f2b;
+  --color-accent-green: #00d68f;
+  --color-accent-red: #ff4d5a;
+  --color-accent-blue: #3987ff;
+  --color-text-primary: #e8edf5;
+  --color-text-muted: #8995a5;
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  background-color: #080d14;
+  color: #e8edf5;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: #080d14;
+  color: #e8edf5;
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp dark terminal scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #080d14;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #223144;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #334862;
+}
+
+/* Number input arrow cleanup */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  opacity: 0.45;
+}
+
+/* Range slider terminal styling */
+input[type="range"].hx-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 2px;
+  background: #223144;
+  outline: none;
+}
+
+input[type="range"].hx-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: #3987ff;
+  border: 2px solid #080d14;
+  cursor: pointer;
+}
+
+input[type="range"].hx-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: #3987ff;
+  border: 2px solid #080d14;
+  cursor: pointer;
+}
