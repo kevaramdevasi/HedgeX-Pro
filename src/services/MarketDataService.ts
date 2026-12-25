@@ -26,6 +26,23 @@ export const OPTIONS_UNDERLYINGS = ['BTC', 'ETH', 'XAUT'] as const;
 
 const METAL_UNDERLYINGS = new Set(['XAUT', 'PAXG', 'SILVER', 'SLVON', 'GOLD', 'XAG']);
 const DELTA_WS_URL = 'wss://socket.india.delta.exchange';
+const DELTA_REST_BASES = [
+  'https://api.india.delta.exchange',
+  'https://api.delta.exchange',
+];
+const CANDLE_DURATION_SEC: Record<string, number> = {
+  '1m': 60 * 300,
+  '3m': 180 * 300,
+  '5m': 300 * 300,
+  '15m': 900 * 240,
+  '30m': 1800 * 240,
+  '1h': 3600 * 240,
+  '2h': 7200 * 240,
+  '4h': 14400 * 240,
+  '6h': 21600 * 240,
+  '1d': 86400 * 180,
+  '1w': 604800 * 100,
+};
 
 interface RawDeltaTicker {
   symbol: string;
@@ -114,6 +131,57 @@ class MarketDataServiceImpl {
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private started = false;
   private notifyScheduled = false;
+  private proxyUnavailableUntil = 0;
+
+  private async fetchDeltaJson<T>(
+    proxyUrl: string,
+    directPath: string,
+    errorLabel: string,
+  ): Promise<{ json: T; sourceBase?: string }> {
+    const now = Date.now();
+    // Try same-origin proxy first (/api/delta/*) when not recently marked unavailable (e.g. 404 on static hosts)
+    if (now >= this.proxyUnavailableUntil) {
+      try {
+        const res = await fetch(proxyUrl);
+        if (res.ok) {
+          const ct = res.headers.get('content-type') ?? '';
+          if (ct.includes('application/json')) {
+            const json = (await res.json()) as T & { meta?: { sourceBase?: string } };
+            return { json, sourceBase: json?.meta?.sourceBase };
+          }
+          this.proxyUnavailableUntil = now + 60_000;
+        } else if (res.status === 404) {
+          this.proxyUnavailableUntil = now + 60_000;
+        }
+      } catch {
+        // Fall through to direct Delta Exchange REST API
+      }
+    }
+
+    // Fallback directly to Delta Exchange public REST endpoints (CORS *)
+    let lastError: unknown = null;
+    for (const base of DELTA_REST_BASES) {
+      try {
+        const res = await fetch(`${base}${directPath}`, {
+          headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) {
+          lastError = new Error(`${errorLabel} HTTP ${res.status}`);
+          continue;
+        }
+        const json = (await res.json()) as T & { success?: boolean };
+        if (json && json.success === false) {
+          lastError = new Error(`${errorLabel} returned success=false`);
+          continue;
+        }
+        return { json, sourceBase: base };
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error(`${errorLabel} unavailable`);
+  }
 
   private status: FeedStatus = 'connecting';
   private lastUpdateAt: number | null = null;
@@ -242,9 +310,11 @@ class MarketDataServiceImpl {
 
   private async loadProductMetadata(): Promise<void> {
     try {
-      const res = await fetch('/api/delta/products?contract_types=perpetual_futures');
-      if (!res.ok) return;
-      const json = (await res.json()) as { result?: RawDeltaProduct[] };
+      const { json } = await this.fetchDeltaJson<{ result?: RawDeltaProduct[] }>(
+        '/api/delta/products?contract_types=perpetual_futures',
+        '/v2/products?contract_types=perpetual_futures&states=live',
+        'Products feed',
+      );
       for (const p of json.result ?? []) {
         this.productMeta.set(p.symbol.toUpperCase(), p);
       }
@@ -271,12 +341,14 @@ class MarketDataServiceImpl {
 
   public async refreshCoreTickers(): Promise<void> {
     try {
-      const res = await fetch('/api/delta/tickers?contract_types=perpetual_futures');
-      if (!res.ok) throw new Error(`Feed HTTP ${res.status}`);
-      const json = (await res.json()) as {
+      const { json, sourceBase } = await this.fetchDeltaJson<{
         result?: RawDeltaTicker[];
         meta?: { sourceBase?: string; fetchedAt?: number };
-      };
+      }>(
+        '/api/delta/tickers?contract_types=perpetual_futures',
+        '/v2/tickers?contract_types=perpetual_futures',
+        'Feed',
+      );
       const rows = json.result ?? [];
       if (rows.length > 0) {
         const now = Date.now();
@@ -284,7 +356,8 @@ class MarketDataServiceImpl {
           this.upsertTicker(raw, now);
         }
         this.lastUpdateAt = now;
-        this.source = json.meta?.sourceBase?.includes('india')
+        const resolvedBase = sourceBase ?? json.meta?.sourceBase ?? DELTA_REST_BASES[0];
+        this.source = resolvedBase.includes('india')
           ? 'Delta Exchange India'
           : 'Delta Exchange';
         if (this.status !== 'live') {
@@ -306,9 +379,11 @@ class MarketDataServiceImpl {
   public async fetchOptionsChain(underlying: string): Promise<MarketTicker[]> {
     const u = underlying.toUpperCase();
     try {
-      const res = await fetch(`/api/delta/options/${encodeURIComponent(u)}`);
-      if (!res.ok) throw new Error(`Options feed HTTP ${res.status}`);
-      const json = (await res.json()) as { result?: RawDeltaTicker[] };
+      const { json } = await this.fetchDeltaJson<{ result?: RawDeltaTicker[] }>(
+        `/api/delta/options/${encodeURIComponent(u)}`,
+        `/v2/tickers?contract_types=call_options,put_options&underlying_asset_symbols=${encodeURIComponent(u)}`,
+        'Options feed',
+      );
       const rows = json.result ?? [];
       const now = Date.now();
       for (const raw of rows) {
@@ -327,14 +402,16 @@ class MarketDataServiceImpl {
   public async fetchOrderBook(symbol: string, depth = 15): Promise<OrderBookSnapshot | null> {
     const sym = symbol.toUpperCase();
     try {
-      const res = await fetch(`/api/delta/orderbook/${encodeURIComponent(sym)}?depth=${depth}`);
-      if (!res.ok) return null;
-      const json = (await res.json()) as {
+      const { json } = await this.fetchDeltaJson<{
         result?: {
           buy?: Array<{ price: string | number; size: string | number; depth: string | number }>;
           sell?: Array<{ price: string | number; size: string | number; depth: string | number }>;
         };
-      };
+      }>(
+        `/api/delta/orderbook/${encodeURIComponent(sym)}?depth=${depth}`,
+        `/v2/l2orderbook/${encodeURIComponent(sym)}?depth=${depth}`,
+        'Order book',
+      );
       if (!json.result) return null;
       const mapLevel = (l: { price: string | number; size: string | number; depth: string | number }): OrderBookLevel => ({
         price: Number(l.price) || 0,
@@ -357,11 +434,10 @@ class MarketDataServiceImpl {
 
   public async fetchCandles(symbol: string, resolution: string): Promise<CandlePoint[]> {
     const sym = symbol.toUpperCase();
-    const res = await fetch(
-      `/api/delta/candles?symbol=${encodeURIComponent(sym)}&resolution=${encodeURIComponent(resolution)}`,
-    );
-    if (!res.ok) throw new Error(`Candles HTTP ${res.status}`);
-    const json = (await res.json()) as {
+    const normRes = resolution === '1D' ? '1d' : resolution;
+    const end = Math.floor(Date.now() / 1000);
+    const start = end - (CANDLE_DURATION_SEC[normRes] ?? 86400 * 7);
+    const { json } = await this.fetchDeltaJson<{
       result?: Array<{
         time: number;
         open: number | string;
@@ -370,7 +446,11 @@ class MarketDataServiceImpl {
         close: number | string;
         volume?: number | string;
       }>;
-    };
+    }>(
+      `/api/delta/candles?symbol=${encodeURIComponent(sym)}&resolution=${encodeURIComponent(normRes)}`,
+      `/v2/history/candles?resolution=${encodeURIComponent(normRes)}&symbol=${encodeURIComponent(sym)}&start=${start}&end=${end}`,
+      'Candles',
+    );
     const raw = json.result ?? [];
     // Delta returns descending or unsorted timestamps; Lightweight Charts requires strict ascending unique times
     const map = new Map<number, CandlePoint>();
