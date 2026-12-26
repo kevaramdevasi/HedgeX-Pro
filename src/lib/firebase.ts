@@ -2,7 +2,11 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  browserLocalPersistence,
+  setPersistence,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
@@ -16,6 +20,14 @@ const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Persist auth sessions cleanly across mobile browser reloads & app switching
+if (typeof window !== 'undefined') {
+  void setPersistence(auth, browserLocalPersistence).catch(() => {
+    // Non-fatal in restricted storage environments
+  });
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -79,15 +91,46 @@ export async function testConnection(): Promise<void> {
   }
 }
 
-export const signInWithGoogle = () => signInWithPopup(auth, googleProvider);
+export const signInWithGoogle = async (): Promise<'popup' | 'redirect'> => {
+  try {
+    await signInWithPopup(auth, googleProvider);
+    return 'popup';
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? '';
+    const msg = err instanceof Error ? err.message : String(err);
+    // Mobile browsers & embedded webviews often block popups — automatically fall back to redirect
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      code === 'auth/web-storage-unsupported' ||
+      msg.includes('popup-blocked')
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return 'redirect';
+    }
+    throw err;
+  }
+};
+
+export const consumeRedirectSignIn = async () => {
+  if (typeof window === 'undefined') return null;
+  return getRedirectResult(auth);
+};
+
 export const signInWithEmail = (email: string, password: string) =>
   signInWithEmailAndPassword(auth, email, password);
+
 export const registerWithEmail = async (email: string, password: string, displayName: string) => {
   const cred = await createUserWithEmailAndPassword(auth, email, password);
   if (displayName.trim()) {
-    await updateProfile(cred.user, { displayName: displayName.trim() });
+    try {
+      await updateProfile(cred.user, { displayName: displayName.trim() });
+    } catch {
+      // Non-fatal if profile update fails on slow mobile connections
+    }
   }
   return cred;
 };
+
 export const sendResetEmail = (email: string) => sendPasswordResetEmail(auth, email);
 export const logOut = () => signOut(auth);

@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, testConnection } from '../lib/firebase.ts';
+import { auth, consumeRedirectSignIn, testConnection } from '../lib/firebase.ts';
 import type {
   AccountSummary,
   AppTab,
@@ -240,8 +240,24 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   }, []);
 
-  // Auth listener
+  // Auth listener + resolve mobile Google redirect sign-in result
   useEffect(() => {
+    void consumeRedirectSignIn()
+      .then((res) => {
+        if (res?.user) {
+          pushToast('success', 'Signed In', 'Your $10,000 paper trading account is ready.');
+        }
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('unauthorized-domain')) {
+          const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+          pushToast('error', 'Domain Not Authorized', `Add "${host}" in Firebase Auth Authorized domains.`);
+        } else {
+          pushToast('error', 'Sign-In Error', msg.replace(/^Firebase:\s*/i, ''));
+        }
+      });
+
     const unsub = onAuthStateChanged(auth, async (user) => {
       setAuthUser(user);
       setAuthReady(true);

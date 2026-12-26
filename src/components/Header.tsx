@@ -52,12 +52,12 @@ export const Header: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-[#080D14]/95 backdrop-blur border-b border-white/[0.08]">
-      <div className="h-14 px-4 lg:px-6 flex items-center justify-between gap-6">
+      <div className="h-14 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 lg:gap-6">
         {/* Brand */}
         <button
           type="button"
           onClick={() => setActiveTab('dashboard')}
-          className="font-display text-lg font-bold tracking-tight text-[#E8EDF5] whitespace-nowrap shrink-0 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3987FF] rounded"
+          className="font-display text-base sm:text-lg font-bold tracking-tight text-[#E8EDF5] whitespace-nowrap shrink-0 flex items-center gap-1.5 sm:gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3987FF] rounded"
         >
           <span>HedgeX</span>
           <span className="text-[#3987FF]">Pro</span>
@@ -85,7 +85,7 @@ export const Header: React.FC = () => {
         </nav>
 
         {/* Right: Feed telemetry (live Delta feed status requested) + Account action */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <div
             className="hidden sm:flex items-center gap-2 text-xs text-[#8995A5] font-num whitespace-nowrap shrink-0"
             title={`Source: ${feedSnapshot.source}${feedSnapshot.lastUpdateAt ? ` · Last update ${new Date(feedSnapshot.lastUpdateAt).toLocaleTimeString()}` : ''}`}
